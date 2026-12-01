@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic[email]
+passlib[bcrypt]
+# passlib breaks with bcrypt >= 4.1, so pin this one
+bcrypt==4.0.1
+python-jose[cryptography]
+# Needed for photo uploads (UploadFile)
+python-multipart
+# Timezone database for Asia/Kolkata (zoneinfo needs it on some systems)
+tzdata
+# Needed only when DATABASE_URL points to Neon/PostgreSQL
+psycopg2-binary

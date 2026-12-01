@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#05070d" />
+  <meta name="description" content="Project 5–7: a morning fitness accountability community." />
+  <title>Project 5–7 🌅</title>
+
+  <!-- ========== FONTS (Newsreader = Claude-style editorial serif; Inter = clean body) ========== -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:wght@500;600;700;800&display=swap"
+    rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+
+<body>
+
+  <!-- ========== TOP BAR ========== -->
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 19a7 7 0 0 1 14 0z" fill="#ffb02e" />
+        <path d="M12 3v3M4.2 8.2l2 2M19.8 8.2l-2 2M1.5 15h2.5M20 15h2.5M2 21h20" stroke="#ff9933" stroke-width="1.8"
+          stroke-linecap="round" fill="none" />
+      </svg>
+      PROJECT <span>5–7</span>
+    </div>
+    <button id="logoutBtn" class="btn btn-ghost btn-sm hidden">Logout</button>
+  </header>
+
+  <main class="container">
+
+    <!-- ========== AUTH VIEW ========== -->
+    <section id="authView" class="card hidden">
+      <div class="hero">
+        <svg class="hero-sun" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 19a7 7 0 0 1 14 0z" fill="#ffb02e" />
+          <path d="M12 3v3M4.2 8.2l2 2M19.8 8.2l-2 2M1.5 15h2.5M20 15h2.5M2 21h20" stroke="#ff9933" stroke-width="1.6"
+            stroke-linecap="round" fill="none" />
+        </svg>
+        <h1>Rise before the world.</h1>
+        <p class="muted">Check in between 5 and 7 AM. Build the streak. Stay hard.</p>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-mode="login">Login</button>
+        <button class="tab" data-mode="register">Sign Up</button>
+      </div>
+
+      <form id="authForm" autocomplete="on">
+        <!-- LOGIN: one field accepts email OR username -->
+        <label class="field" id="loginIdField">
+          <span>Email or Username</span>
+          <input type="text" id="authIdentifier" placeholder="you@email.com or krishna_5to7" autocomplete="username"
+            autocapitalize="none" autocorrect="off" spellcheck="false" required />
+        </label>
+
+        <!-- SIGN UP: display name + unique username + email -->
+        <label class="field hidden" id="nameField">
+          <span>Display Name</span>
+          <input type="text" id="authName" placeholder="Your name" autocomplete="name" maxlength="100" />
+        </label>
+        <label class="field hidden" id="usernameField">
+          <span>Username</span>
+          <input type="text" id="authUsername" placeholder="krishna_5to7" autocomplete="off" autocapitalize="none"
+            autocorrect="off" spellcheck="false" minlength="3" maxlength="30" />
+          <em id="usernameHint" class="field-hint">3–30 characters: letters, numbers, underscore</em>
+        </label>
+        <label class="field hidden" id="emailField">
+          <span>Email</span>
+          <input type="email" id="authEmail" placeholder="you@email.com" autocomplete="email" />
+        </label>
+
+        <!-- PASSWORD (with show/hide eye) -->
+        <div class="field">
+          <span>Password</span>
+          <div class="pw-wrap">
+            <input type="password" id="authPassword" placeholder="••••••••" autocomplete="current-password"
+              minlength="6" maxlength="72" required />
+            <button type="button" class="pw-toggle" data-target="authPassword" aria-label="Show password"
+              aria-pressed="false">
+              <svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path
+                  d="M17.9 17.9A10.6 10.6 0 0 1 12 19C5.5 19 1.5 12 1.5 12a18.6 18.6 0 0 1 5-5.6M9.9 5.2A10 10 0 0 1 12 5c6.5 0 10.5 7 10.5 7a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22" />
+                <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <p id="authError" class="error hidden" role="alert"></p>
+        <button type="submit" id="authSubmit" class="btn btn-primary btn-block">Login</button>
+      </form>
+    </section>
+
+    <!-- ========== DASHBOARD VIEW ========== -->
+    <section id="dashboardView" class="hidden">
+
+      <p class="greeting">Good morning, <strong id="userName">Athlete</strong> 💪</p>
+
+      <!-- Personal Stats: streak ring (hero) + 3 small stats -->
+      <div class="stats">
+        <div class="stat stat-streak">
+          <div class="ring">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <defs>
+                <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#ffd23f" />
+                  <stop offset="1" stop-color="#f2572b" />
+                </linearGradient>
+              </defs>
+              <circle class="ring-track" cx="60" cy="60" r="52" />
+              <circle id="ringFill" class="ring-fill" cx="60" cy="60" r="52" />
+            </svg>
+            <div class="ring-center">
+              <span class="flame" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <defs>
+                    <linearGradient id="flameGrad" x1="0" y1="1" x2="0" y2="0">
+                      <stop offset="0" stop-color="#f2572b" />
+                      <stop offset=".6" stop-color="#ff9933" />
+                      <stop offset="1" stop-color="#ffd23f" />
+                    </linearGradient>
+                  </defs>
+                  <path fill="url(#flameGrad)"
+                    d="M12 2s6 4.6 6 11a6 6 0 0 1-12 0c0-2 .8-3.6 2-4.8.3 1.5 1 2.3 2 2.6C10.6 7.6 11.2 4.6 12 2Z" />
+                </svg>
+              </span>
+              <b id="statStreak">0</b>
+              <small>day streak</small>
+            </div>
+          </div>
+          <small class="ring-goal">Goal: 7 days for the 7-Day Early Bird</small>
+        </div>
+        <div class="stat"><b id="statDay">0</b><small>Day #</small></div>
+        <div class="stat"><b id="statMinutes">0</b><small>Minutes</small></div>
+        <div class="stat"><b id="statBadges">0</b><small>Badges</small></div>
+      </div>
+
+      <!-- Primary CTA -->
+      <button id="openCheckinBtn" class="btn btn-cta btn-block">+ Log Today's Workout</button>
+
+      <!-- WhatsApp share (shown after a successful check-in) -->
+      <a id="whatsappBtn" class="btn btn-whatsapp btn-block hidden" target="_blank" rel="noopener">
+        📲 Share on WhatsApp
+      </a>
+
+      <!-- Badge shelf (tiles are built by JS in Step 4) -->
+      <h2 class="section-title">🏅 Your Badges</h2>
+      <div id="badgeShelf" class="badge-shelf" aria-live="polite">
+        <div class="skeleton badge-skel"></div>
+        <div class="skeleton badge-skel"></div>
+        <div class="skeleton badge-skel"></div>
+      </div>
+
+      <!-- Community Wall -->
+      <h2 class="section-title">☀️ Today's Early Risers</h2>
+      <div id="wall" class="wall" aria-live="polite">
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+      </div>
+    </section>
+
+    <!-- ========== LEADERBOARD VIEW (podium + list, filled by JS in Step 4) ========== -->
+    <section id="leaderboardView" class="hidden">
+      <h2 class="section-title">🏆 Leaderboard</h2>
+      <div id="podium" class="podium"></div>
+      <div id="leaderList" class="leader-list">
+        <div class="skeleton-card"></div>
+      </div>
+    </section>
+
+    <!-- ========== CREDITS FOOTER ========== -->
+    <footer class="site-footer">
+      <span>Project 5–7 • Concept by <b>Krishna Toshniwal</b></span>
+      <span class="sep"> | </span>
+      <span>Developed by <b>Siddhesh Bhoir</b></span>
+    </footer>
+  </main>
+
+  <!-- ========== BOTTOM NAV (shown only when logged in; JS in Step 4) ========== -->
+  <nav id="bottomNav" class="nav hidden" aria-label="Main">
+    <button class="nav-btn active" data-view="dashboardView">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+        stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
+      </svg>
+      Home
+    </button>
+    <button class="nav-btn" id="navLog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+        aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 8v8M8 12h8" />
+      </svg>
+      Log
+    </button>
+    <button class="nav-btn" data-view="leaderboardView">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+        stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3" />
+      </svg>
+      Ranks
+    </button>
+  </nav>
+
+  <!-- ========== CHECK-IN MODAL ========== -->
+  <div id="checkinModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="checkinTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="checkinTitle">Daily Check-In</h3>
+        <button id="closeCheckinBtn" class="btn btn-ghost btn-sm" aria-label="Close">✕</button>
+      </div>
+
+      <form id="checkinForm">
+        <label class="field">
+          <span>Wake-up Time</span>
+          <input type="time" id="wakeupTime" required />
+          <em id="windowIndicator" class="indicator">Pick your wake-up time</em>
+        </label>
+
+        <label class="field">
+          <span>Workout Type</span>
+          <select id="workoutType" required>
+            <option>Brisk Walk</option>
+            <option>Jogging</option>
+            <option>Running</option>
+            <option>Cycling</option>
+            <option>Yoga / Pranayam</option>
+            <option>Home Workout</option>
+            <option>Rest Day</option> <!-- backend needs duration >= 1 min -->
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Duration (mins)</span>
+          <input type="number" id="durationMins" min="1" max="600" placeholder="30" inputmode="numeric" required />
+        </label>
+
+        <label class="field">
+          <span>Pre-Workout Fuel / Note</span>
+          <input type="text" id="fuelNote" maxlength="120" placeholder="Banana + Salted Water/ORS" />
+        </label>
+
+        <p id="checkinError" class="error hidden" role="alert"></p>
+        <button type="submit" id="checkinSubmit" class="btn btn-primary btn-block">Check In ✅</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========== CONFETTI LAYER + TOAST ========== -->
+  <div id="confettiLayer" class="confetti-layer" aria-hidden="true"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="js/app.js"></script>
+</body>
+
+</html>
