@@ -39,7 +39,6 @@ app = FastAPI(title="Project 5–7 API")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -489,16 +488,20 @@ def leaderboard(db: Session = Depends(get_db), _: models.User = Depends(get_curr
 
 
 @app.get("/feed", response_model=List[schemas.FeedItem])
-def feed(limit: int = 50, db: Session = Depends(get_db), _: models.User = Depends(get_current_user)):
+def feed(limit: int = 50, today_only: bool = False, db: Session = Depends(get_db),
+         _: models.User = Depends(get_current_user)):
     """
     Latest check-ins from everyone. Includes today's 'woke up, workout pending'
     rows (is_complete = false) so the group sees who is already up.
+    today_only=true -> only the SERVER's "today" (IST), so phone clocks never matter.
     """
     L, U = models.DailyLog, models.User
-    rows = (db.query(L, U).join(U, U.id == L.user_id)
-            .filter((L.workout_type.isnot(None)) | (L.log_date == today_local()))
-            .order_by(L.log_date.desc(), L.id.desc())
-            .limit(min(limit, 100)).all())
+    q = db.query(L, U).join(U, U.id == L.user_id)
+    if today_only:
+        q = q.filter(L.log_date == today_local())
+    else:
+        q = q.filter((L.workout_type.isnot(None)) | (L.log_date == today_local()))
+    rows = q.order_by(L.log_date.desc(), L.id.desc()).limit(min(limit, 100)).all()
     return [
         {"id": l.id, "user_id": u.id, "user_name": u.name, "username": u.username,
          "avatar_path": u.avatar_path, "log_date": l.log_date, "day_number": l.day_number,

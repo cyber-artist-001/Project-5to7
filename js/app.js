@@ -17,9 +17,18 @@ const ENDPOINTS = {
   leaderboard: "/leaderboard",                   // GET  -> [LeaderboardEntry]
   checkin: "/checkin",                        // POST {wakeup_time, workout_type, duration_mins, fuel_note}
   logsToday: "/logs/today",                    // GET  -> {log|null, whatsapp_message?, whatsapp_url?} (always 200)
-  feed: "/feed?limit=100",                 // GET  -> [FeedItem]
+  feed: "/feed?limit=100&today_only=true",                 // GET  -> [FeedItem]
   kudos: (id) => `/feed/${id}/kudos`        // POST -> {kudos_count}
 };
+
+// v2 endpoints
+Object.assign(ENDPOINTS, {
+  wakeUp: "/logs/wake-up",                  // POST -> {log, user}
+  proof: (id) => `/logs/${id}/proof`,       // POST multipart file -> LogOut
+  deleteLog: (id) => `/logs/${id}`,         // DELETE -> {deleted, user}
+  avatar: "/users/me/avatar",               // POST multipart file / DELETE -> UserOut
+  deleteMe: "/users/me"                     // DELETE {confirm_username} -> 204
+});
 
 const STORAGE = { token: "p57_token", user: "p57_user" };
 
@@ -42,7 +51,7 @@ function toast(msg, isError = false) {
   t.classList.toggle("err", isError);
   show(t);
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => hide(t), 2800);
+  toast._t = setTimeout(() => hide(t), isError ? 4500 : 2800);
 }
 
 // Today as YYYY-MM-DD in the phone's local time (matches backend's IST for the group)
@@ -77,13 +86,22 @@ function setRing(streak) {
 }
 
 // Avatar: gradient circle with initials; hue is derived from the name
-function makeAvatar(name, large = false) {
+function makeAvatar(name, large = false, imgPath = null) {
   const words = String(name || "?").trim().split(/\s+/);
   const initials = ((words[0] || "?")[0] + (words.length > 1 ? words[words.length - 1][0] : "")).toUpperCase();
   let h = 0;
   for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) % 360;
   const a = el("div", "avatar" + (large ? " lg" : ""), initials);
   a.style.setProperty("--h", h);
+  if (imgPath) {                                   // photo sits on top; if it fails, initials show through
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.src = API_BASE_URL + imgPath;
+    img.addEventListener("error", () => img.remove());
+    a.append(img);
+  }
   return a;
 }
 
@@ -105,6 +123,45 @@ function confetti(count = 80) {
   setTimeout(() => layer.replaceChildren(), 4500);
 }
 
+/* ---------- 2c. IMAGE COMPRESSOR (canvas -> JPEG, so mobile uploads are instant) ---------- */
+async function loadBitmap(file) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (_) { /* fall back */ }
+  }
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that image. Try a JPEG or PNG.")); };
+    img.src = url;
+  });
+}
+
+// Resizes to maxW (or a centred square when `square` is set) and re-encodes as JPEG (~100–150 KB).
+async function compressImage(file, { maxW = 800, quality = 0.7, square = 0 } = {}) {
+  if (!file.type.startsWith("image/")) throw new Error("Please choose an image file");
+  const src = await loadBitmap(file);
+  const sw0 = src.naturalWidth || src.width, sh0 = src.naturalHeight || src.height;
+  let sx = 0, sy = 0, sw = sw0, sh = sh0, w, h;
+  if (square) {
+    const s = Math.min(sw0, sh0);
+    sx = (sw0 - s) / 2; sy = (sh0 - s) / 2; sw = sh = s;
+    w = h = Math.min(square, s);
+  } else {
+    const k = Math.min(1, maxW / sw0);
+    w = Math.round(sw0 * k); h = Math.round(sh0 * k);
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";                          // JPEG has no transparency
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
+  if (src.close) src.close();
+  const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", quality));
+  if (!blob) throw new Error("Couldn't process that image");
+  return blob;
+}
+
 /* ---------- 3. SESSION (localStorage) ---------- */
 const getToken = () => localStorage.getItem(STORAGE.token);
 const getUser = () => JSON.parse(localStorage.getItem(STORAGE.user) || "null");
@@ -119,12 +176,13 @@ function clearSession() {
 
 /* ---------- 4. API WRAPPER ---------- */
 async function api(path, { method = "GET", body, auth = true } = {}) {
-  const headers = { "Content-Type": "application/json" };
+  const isForm = body instanceof FormData;       // photo uploads: let the browser set the multipart header
+  const headers = isForm ? {} : { "Content-Type": "application/json" };
   if (auth && getToken()) headers.Authorization = `Bearer ${getToken()}`;
 
   let res;
   try {
-    res = await fetch(API_BASE_URL + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    res = await fetch(API_BASE_URL + path, { method, headers, body: body ? (isForm ? body : JSON.stringify(body)) : undefined });
   } catch (err) {
     console.error("Request failed:", err);
     throw new Error("Can't reach the server. Check your connection.");
@@ -245,7 +303,7 @@ function logout() {
   clearSession();
   todayLog = null;
   hide($("dashboardView")); hide($("leaderboardView")); hide($("bottomNav"));
-  hide($("logoutBtn")); hide($("whatsappBtn"));
+  hide($("logoutBtn")); hide($("profileBtn")); hide($("whatsappBtn"));
   show($("authView"));
 }
 
@@ -253,6 +311,7 @@ function logout() {
 let todayLog = null; // today's log (if already checked in)
 
 function renderStats(u) {
+  renderHeader(u);
   $("userName").textContent = u.name || "Athlete";
   countUp($("statStreak"), u.current_streak ?? 0);
   setRing(u.current_streak ?? 0);
@@ -260,6 +319,44 @@ function renderStats(u) {
   // Personal Day #: today's day_number if checked in, otherwise the upcoming one
   countUp($("statDay"), todayLog ? todayLog.day_number : (u.total_days ?? 0) + 1);
   $("openCheckinBtn").textContent = todayLog && todayLog.is_complete ? "✏️ Update Today's Workout" : "+ Log Today's Workout";
+}
+
+/* ---------- 6b. HEADER AVATAR + LIVE WAKE-UP ---------- */
+function renderHeader(u) {
+  $("profileBtn").replaceChildren(makeAvatar(u.name, false, u.avatar_path));
+}
+
+// "I'm Awake!" card: a button until you tap, then a Live-Verified status line.
+function renderAwake() {
+  const live = !!(todayLog && todayLog.wakeup_verified_live);
+  const manual = !!(todayLog && !todayLog.wakeup_verified_live);
+  $("awakeCard").classList.toggle("hidden", manual);       // manual check-in today: nothing to tap
+  $("awakeBtn").classList.toggle("hidden", live);
+  $("awakeHint").classList.toggle("hidden", live);
+  $("awakeStatus").classList.toggle("hidden", !live);
+  if (live) {
+    $("awakeStatus").textContent = `⚡ Awake at ${todayLog.wakeup_time} · Live-Verified` +
+      (todayLog.is_complete ? "" : " — now log your workout 👇");
+  }
+}
+
+async function handleAwake() {
+  const btn = $("awakeBtn");
+  btn.disabled = true;
+  try {
+    const res = await api(ENDPOINTS.wakeUp, { method: "POST" });   // server checks its own IST clock
+    todayLog = res.log;
+    saveSession(null, res.user);
+    renderStats(res.user);
+    renderAwake();
+    confetti(40);
+    toast(`⚡ Live-verified at ${res.log.wakeup_time}! Now go move.`);
+    loadWall();
+  } catch (err) {
+    toast(err.message, true);                                      // e.g. "only counts between 5:00 and 7:00 AM"
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // The 5 badge rules (codes/titles match BADGES in main.py)
@@ -290,7 +387,7 @@ async function refreshBadges(newCodes = []) {
 }
 
 async function enterDashboard() {
-  hide($("authView")); show($("logoutBtn")); show($("bottomNav"));
+  hide($("authView")); show($("logoutBtn")); show($("profileBtn")); show($("bottomNav"));
   showView("dashboardView");
   if (getUser()) renderStats(getUser());           // instant paint from cache
 
@@ -300,6 +397,7 @@ async function enterDashboard() {
     api(ENDPOINTS.logsToday).catch(() => null)     // always 200; today.log is null before any activity
   ]);
   todayLog = today ? today.log : null;
+  renderAwake();
   const user = me || getUser();
   if (user) { saveSession(null, user); renderStats(user); }
   if (today && today.whatsapp_url) setupWhatsApp(today);   // share button survives reloads
@@ -318,18 +416,45 @@ function updateWindowIndicator() {
   el.textContent = ok ? "✅ Inside the 5–7 AM verified window" : "⚠️ Outside 5–7 AM — won't count for your streak";
 }
 
+let proofObjectUrl = null;                         // preview URL of the photo just picked
+
+function setProofPreview(src) {
+  const img = $("proofPreview");
+  if (src) { img.src = src; show(img); } else { img.removeAttribute("src"); hide(img); }
+}
+
+function onProofChosen() {
+  if (proofObjectUrl) URL.revokeObjectURL(proofObjectUrl);
+  const f = $("proofInput").files[0];
+  proofObjectUrl = f ? URL.createObjectURL(f) : null;
+  setProofPreview(proofObjectUrl);
+}
+
 function openModal() {
+  $("checkinForm").reset();
+  if (proofObjectUrl) { URL.revokeObjectURL(proofObjectUrl); proofObjectUrl = null; }
+
+  // A live "I'm Awake!" wake-up is locked in; only manual entries pick a time.
+  const live = !!(todayLog && todayLog.wakeup_verified_live);
+  $("wakeupField").classList.toggle("hidden", live);
+  $("wakeupTime").required = !live;
+  $("liveWakeNote").classList.toggle("hidden", !live);
+  if (live) $("liveWakeNote").textContent = `⚡ Live-verified wake-up at ${todayLog.wakeup_time}`;
+
   if (todayLog) {                                  // prefill when updating
-    $("wakeupTime").value = todayLog.wakeup_time;
+    if (!live) $("wakeupTime").value = todayLog.wakeup_time;
     if (todayLog.is_complete) {                    // partial logs have no workout fields yet
       $("workoutType").value = todayLog.workout_type;
       $("durationMins").value = todayLog.duration_mins;
       $("fuelNote").value = todayLog.fuel_note || "";
+      $("extraActivity").value = todayLog.extra_activity || "None";
+      $("workoutDesc").value = todayLog.description || "";
     }
   } else {
     const n = new Date();
     $("wakeupTime").value = `${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}`;
   }
+  setProofPreview(todayLog && todayLog.proof_path ? API_BASE_URL + todayLog.proof_path : null);
   updateWindowIndicator();
   hide($("checkinError"));
   show($("checkinModal"));
@@ -342,23 +467,39 @@ async function handleCheckin(e) {
   btn.disabled = true;
   hide($("checkinError"));
   try {
-    const res = await api(ENDPOINTS.checkin, {
-      method: "POST",
-      body: {
-        wakeup_time: $("wakeupTime").value,
-        workout_type: $("workoutType").value,
-        duration_mins: parseInt($("durationMins").value, 10),
-        fuel_note: $("fuelNote").value.trim() || null
-      }
-    });
+    const live = !!(todayLog && todayLog.wakeup_verified_live);
+    const body = {
+      workout_type: $("workoutType").value,
+      duration_mins: parseInt($("durationMins").value, 10),
+      fuel_note: $("fuelNote").value.trim() || null,
+      extra_activity: $("extraActivity").value,
+      description: $("workoutDesc").value.trim() || null
+    };
+    if (!live) body.wakeup_time = $("wakeupTime").value;   // live wake-ups keep the server's time
+
+    const res = await api(ENDPOINTS.checkin, { method: "POST", body });
     // res = { log, user, new_badges, whatsapp_message, whatsapp_url }
     todayLog = res.log;
+
+    // Optional proof photo: compress in the browser, then upload to this log
+    let photoError = "";
+    const file = $("proofInput").files[0];
+    if (file) {
+      try {
+        const fd = new FormData();
+        fd.append("file", await compressImage(file), "proof.jpg");
+        todayLog = await api(ENDPOINTS.proof(res.log.id), { method: "POST", body: fd });
+      } catch (err) { photoError = err.message; }
+    }
+
     saveSession(null, res.user);
     renderStats(res.user);
+    renderAwake();
     refreshBadges(res.new_badges.map((b) => b.badge_code));
     setupWhatsApp(res);
     if (res.new_badges.length) confetti();
-    toast(res.new_badges.length ? `🏅 Badge unlocked: ${res.new_badges[0].badge_title}` : "Check-in saved! 🔥");
+    if (photoError) toast(`Check-in saved, but the photo failed: ${photoError}`, true);
+    else toast(res.new_badges.length ? `🏅 Badge unlocked: ${res.new_badges[0].badge_title}` : "Check-in saved! 🔥");
     closeModal();
     loadWall();
   } catch (err) {
@@ -368,6 +509,102 @@ async function handleCheckin(e) {
     btn.disabled = false;
   }
 }
+
+/* ---------- 7b. DELETE A WORKOUT ---------- */
+async function deleteLog(btn) {
+  if (!confirm("Delete this workout? Your stats and streak will be recalculated.")) return;
+  btn.disabled = true;
+  try {
+    const res = await api(ENDPOINTS.deleteLog(btn.dataset.id), { method: "DELETE" });
+    if (todayLog && String(todayLog.id) === btn.dataset.id) { todayLog = null; hide($("whatsappBtn")); }
+    saveSession(null, res.user);
+    renderStats(res.user);
+    renderAwake();
+    toast("Workout deleted 🗑️");
+    loadWall();
+  } catch (err) {
+    toast(err.message, true);
+    btn.disabled = false;
+  }
+}
+
+/* ---------- 7c. PROFILE & SETTINGS (photo, delete account) ---------- */
+const normalizeHandle = (s) => s.trim().toLowerCase().replace(/^@/, "");
+
+function renderProfile(u) {
+  $("profileAvatar").replaceChildren(makeAvatar(u.name, true, u.avatar_path));
+  $("profileName").textContent = u.name;
+  $("profileHandle").textContent = `@${u.username}`;
+  $("profileEmail").textContent = u.email;
+  $("removeAvatarBtn").classList.toggle("hidden", !u.avatar_path);
+}
+
+function openProfile() {
+  const u = getUser();
+  if (!u) return;
+  renderProfile(u);
+  hide($("profileError")); hide($("deleteBox")); show($("showDeleteBtn"));
+  $("confirmUsername").value = "";
+  $("deleteAccountBtn").disabled = true;
+  show($("profileModal"));
+}
+const closeProfile = () => hide($("profileModal"));
+
+function profileError(msg) { $("profileError").textContent = msg; show($("profileError")); }
+
+// A new/removed photo comes back as a fresh UserOut: refresh the header, profile and wall
+function afterProfileChange(user, msg) {
+  saveSession(null, user);
+  renderStats(user);
+  renderProfile(user);
+  loadWall();
+  toast(msg);
+}
+
+async function handleAvatarPick() {
+  const file = $("avatarInput").files[0];
+  $("avatarInput").value = "";                     // lets you pick the same file again later
+  if (!file) return;
+  hide($("profileError"));
+  $("changeAvatarBtn").disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append("file", await compressImage(file, { square: 320, quality: 0.8 }), "avatar.jpg");
+    afterProfileChange(await api(ENDPOINTS.avatar, { method: "POST", body: fd }), "Profile photo updated 📸");
+  } catch (err) {
+    profileError(err.message);
+  } finally {
+    $("changeAvatarBtn").disabled = false;
+  }
+}
+
+async function handleRemoveAvatar() {
+  hide($("profileError"));
+  try {
+    afterProfileChange(await api(ENDPOINTS.avatar, { method: "DELETE" }), "Profile photo removed");
+  } catch (err) { profileError(err.message); }
+}
+
+async function handleDeleteAccount() {
+  const u = getUser();
+  if (!u) return;
+  if (!confirm("This permanently deletes your account, workouts and badges. Continue?")) return;
+  const btn = $("deleteAccountBtn");
+  btn.disabled = true;
+  try {
+    await api(ENDPOINTS.deleteMe, { method: "DELETE", body: { confirm_username: normalizeHandle($("confirmUsername").value) } });
+    closeProfile();
+    logout();                                      // clears localStorage and returns to the login screen
+    toast("Your account was deleted. Take care! 👋");
+  } catch (err) {
+    profileError(err.message);
+    btn.disabled = false;
+  }
+}
+
+/* ---------- 7d. PHOTO LIGHTBOX ---------- */
+function openPhoto(src) { $("photoFull").src = src; show($("photoModal")); }
+function closePhoto() { hide($("photoModal")); $("photoFull").removeAttribute("src"); }
 
 /* ---------- 8. WHATSAPP BRIDGE ---------- */
 // Backend already builds the exact group message + wa.me link.
@@ -380,11 +617,9 @@ function setupWhatsApp(res) {
 async function loadWall() {
   const wall = $("wall");
   try {
+    // The SERVER decides what "today" is (IST), so phone clocks/timezones never hide a card.
     const feed = await api(ENDPOINTS.feed);
-    const today = localToday();
-    // /feed returns all recent days, so keep only today's, earliest wake-up first
-    const logs = feed.filter((l) => l.log_date === today)
-      .sort((a, b) => a.wakeup_time.localeCompare(b.wakeup_time));
+    const logs = feed.slice().sort((a, b) => a.wakeup_time.localeCompare(b.wakeup_time));   // earliest wake-up first
     wall.replaceChildren();
     if (!logs.length) { wall.append(el("p", "muted", "No check-ins yet today. Be the first! 🌅")); return; }
     logs.forEach((l, i) => wall.append(buildMemberCard(l, i)));
@@ -394,17 +629,43 @@ async function loadWall() {
 }
 
 function buildMemberCard(l, i) {
+  const mine = l.user_id === (getUser() || {}).id;
   const card = el("article", "member" + (l.is_verified_5_to_7 ? " verified" : ""));
   card.style.animationDelay = `${Math.min(i, 8) * 60}ms`;   // staggered entrance
 
   const top = el("div", "member-top");
-  top.append(makeAvatar(l.user_name), el("span", "member-name", l.user_name), el("span", "member-day", `DAY ${l.day_number}`));
+  top.append(makeAvatar(l.user_name, false, l.avatar_path), el("span", "member-name", l.user_name),
+    el("span", "member-day", `DAY ${l.day_number}`));
+  if (mine) {                                               // only your own cards get a delete button
+    const trash = el("button", "trash-btn", "🗑️");
+    trash.type = "button";
+    trash.dataset.id = l.id;
+    trash.setAttribute("aria-label", "Delete this workout");
+    top.append(trash);
+  }
 
   const meta = el("div", "member-meta");
   meta.append(`⏰ ${l.wakeup_time} `);
-  if (l.is_verified_5_to_7) meta.append(el("span", "pill", "5–7 AM Verified"));
+  meta.append(l.wakeup_verified_live
+    ? el("span", "pill", "⚡ Live-Verified")
+    : el("span", "pill pill-manual", l.is_verified_5_to_7 ? "Manual Log · 5–7 AM" : "Manual Log"));
   meta.append(document.createElement("br"),
     l.is_complete ? `🏃 ${l.workout_type} · ${l.duration_mins} mins` : "⏳ Woke up — workout coming soon");
+  if (l.extra_activity) meta.append(document.createElement("br"), `✨ ${l.extra_activity}`);
+
+  card.append(top, meta);
+  if (l.description) card.append(el("p", "member-desc", l.description));
+  if (l.proof_path) {                                       // tap the thumbnail to enlarge
+    const src = API_BASE_URL + l.proof_path;
+    const thumb = el("button", "proof-thumb");
+    thumb.type = "button";
+    thumb.dataset.src = src;
+    thumb.setAttribute("aria-label", "View workout photo");
+    const img = document.createElement("img");
+    img.src = src; img.alt = "Workout photo"; img.loading = "lazy";
+    thumb.append(img);
+    card.append(thumb);
+  }
 
   const btn = el("button", "kudos-btn");
   btn.type = "button";
@@ -414,7 +675,7 @@ function buildMemberCard(l, i) {
   const bottom = el("div", "member-bottom");
   bottom.append(el("span", "fuel", l.fuel_note ? `⛽ ${l.fuel_note}` : ""), btn);
 
-  card.append(top, meta, bottom);
+  card.append(bottom);
   return card;
 }
 
@@ -446,14 +707,14 @@ async function loadLeaderboard() {
       const r = rows[idx];
       if (!r) { podium.append(el("div")); return; }      // keeps the 3-column layout
       const slot = el("div", `podium-slot p${idx + 1}` + (r.user_id === myId ? " me" : ""));
-      slot.append(makeAvatar(r.name, true), el("div", "podium-name", r.name),
+      slot.append(makeAvatar(r.name, true, r.avatar_path), el("div", "podium-name", r.name),
         el("div", "podium-score", `${r.current_streak} 🔥`), el("div", "podium-bar", idx + 1));
       podium.append(slot);
     });
 
     rows.slice(3).forEach((r) => {
       const row = el("div", "leader-row" + (r.user_id === myId ? " me" : ""));
-      row.append(el("span", "leader-rank", r.rank), makeAvatar(r.name),
+      row.append(el("span", "leader-rank", r.rank), makeAvatar(r.name, false, r.avatar_path),
         el("span", "leader-name", r.name), el("span", "leader-streak", `${r.current_streak} 🔥`));
       list.append(row);
     });
@@ -485,8 +746,32 @@ $("checkinModal").addEventListener("click", (e) => { if (e.target.id === "checki
 $("wakeupTime").addEventListener("input", updateWindowIndicator);
 $("checkinForm").addEventListener("submit", handleCheckin);
 $("wall").addEventListener("click", (e) => {
-  const b = e.target.closest(".kudos-btn");
-  if (b) giveKudos(b);
+  const k = e.target.closest(".kudos-btn");
+  if (k) return giveKudos(k);
+  const t = e.target.closest(".trash-btn");
+  if (t) return deleteLog(t);
+  const p = e.target.closest(".proof-thumb");
+  if (p) openPhoto(p.dataset.src);
+});
+
+// v2: live wake-up, photos, profile & settings
+$("awakeBtn").addEventListener("click", handleAwake);
+$("proofInput").addEventListener("change", onProofChosen);
+$("profileBtn").addEventListener("click", openProfile);
+$("closeProfileBtn").addEventListener("click", closeProfile);
+$("profileModal").addEventListener("click", (e) => { if (e.target.id === "profileModal") closeProfile(); });
+$("changeAvatarBtn").addEventListener("click", () => $("avatarInput").click());
+$("avatarInput").addEventListener("change", handleAvatarPick);
+$("removeAvatarBtn").addEventListener("click", handleRemoveAvatar);
+$("showDeleteBtn").addEventListener("click", () => { hide($("showDeleteBtn")); show($("deleteBox")); $("confirmUsername").focus(); });
+$("confirmUsername").addEventListener("input", () => {       // button unlocks only when the username matches
+  const u = getUser();
+  $("deleteAccountBtn").disabled = !u || normalizeHandle($("confirmUsername").value) !== u.username;
+});
+$("deleteAccountBtn").addEventListener("click", handleDeleteAccount);
+$("photoModal").addEventListener("click", closePhoto);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeModal(); closeProfile(); closePhoto(); }
 });
 
 document.querySelectorAll(".nav-btn[data-view]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));

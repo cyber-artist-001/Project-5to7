@@ -32,7 +32,10 @@
       </svg>
       PROJECT <span>5–7</span>
     </div>
-    <button id="logoutBtn" class="btn btn-ghost btn-sm hidden">Logout</button>
+    <div class="topbar-right">
+      <button id="profileBtn" class="avatar-btn hidden" aria-label="Profile and settings"></button>
+      <button id="logoutBtn" class="btn btn-ghost btn-sm hidden">Logout</button>
+    </div>
   </header>
 
   <main class="container">
@@ -151,6 +154,13 @@
       </div>
 
       <!-- Primary CTA -->
+      <!-- LIVE WAKE-UP: a button until you tap, then a Live-Verified status line -->
+      <div id="awakeCard" class="awake-card">
+        <button id="awakeBtn" class="btn btn-awake btn-block">⚡ I'm Awake!</button>
+        <small id="awakeHint" class="awake-hint">Tap between 5:00 and 7:00 AM IST for the ⚡ Live-Verified badge</small>
+        <p id="awakeStatus" class="awake-status hidden"></p>
+      </div>
+
       <button id="openCheckinBtn" class="btn btn-cta btn-block">+ Log Today's Workout</button>
 
       <!-- WhatsApp share (shown after a successful check-in) -->
@@ -226,7 +236,8 @@
       </div>
 
       <form id="checkinForm">
-        <label class="field">
+        <p id="liveWakeNote" class="indicator ok hidden"></p>
+        <label class="field" id="wakeupField">
           <span>Wake-up Time</span>
           <input type="time" id="wakeupTime" required />
           <em id="windowIndicator" class="indicator">Pick your wake-up time</em>
@@ -255,10 +266,81 @@
           <input type="text" id="fuelNote" maxlength="120" placeholder="Banana + Salted Water/ORS" />
         </label>
 
+        <label class="field">
+          <span>Extras / Recovery Add-On</span>
+          <select id="extraActivity">
+            <option value="None">None</option>
+            <option>Sun Bath ☀️</option>
+            <option>Pranayam / Breathwork</option>
+            <option>Cold Shower</option>
+            <option>Stretching / Mobility</option>
+            <option>Meditation</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Workout Details / Description</span>
+          <textarea id="workoutDesc" maxlength="1000" rows="3"
+            placeholder="5 Surya Namaskar + 10 min sun bath"></textarea>
+        </label>
+
+        <label class="field">
+          <span>Workout Photo (optional)</span>
+          <input type="file" id="proofInput" accept="image/*" />
+          <img id="proofPreview" class="proof-preview hidden" alt="Workout photo preview" />
+        </label>
+
         <p id="checkinError" class="error hidden" role="alert"></p>
         <button type="submit" id="checkinSubmit" class="btn btn-primary btn-block">Check In ✅</button>
       </form>
     </div>
+  </div>
+
+  <!-- ========== PROFILE & SETTINGS MODAL ========== -->
+  <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="profileTitle">Profile &amp; Settings</h3>
+        <button id="closeProfileBtn" class="btn btn-ghost btn-sm" aria-label="Close">✕</button>
+      </div>
+
+      <div class="profile-top">
+        <div id="profileAvatar" class="profile-avatar"></div>
+        <div class="profile-id">
+          <strong id="profileName"></strong>
+          <span id="profileHandle" class="muted"></span>
+          <span id="profileEmail" class="muted"></span>
+        </div>
+      </div>
+
+      <div class="profile-actions">
+        <button type="button" id="changeAvatarBtn" class="btn btn-primary btn-sm">📷 Change photo</button>
+        <button type="button" id="removeAvatarBtn" class="btn btn-ghost btn-sm hidden">Remove photo</button>
+        <input type="file" id="avatarInput" accept="image/*" hidden />
+      </div>
+      <p id="profileError" class="error hidden" role="alert"></p>
+
+      <div class="danger-zone">
+        <h4>Danger zone</h4>
+        <p class="muted">Deleting your account permanently removes your workouts, streak and badges.</p>
+        <button type="button" id="showDeleteBtn" class="btn btn-danger-ghost btn-block">Delete My Account</button>
+        <div id="deleteBox" class="hidden">
+          <label class="field">
+            <span>Type your username to confirm</span>
+            <input type="text" id="confirmUsername" autocomplete="off" autocapitalize="none" autocorrect="off"
+              spellcheck="false" />
+          </label>
+          <button type="button" id="deleteAccountBtn" class="btn btn-danger btn-block" disabled>
+            Permanently delete my account
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== PHOTO LIGHTBOX ========== -->
+  <div id="photoModal" class="modal photo-modal hidden" role="dialog" aria-modal="true" aria-label="Workout photo">
+    <img id="photoFull" alt="Workout photo" />
   </div>
 
   <!-- ========== CONFETTI LAYER + TOAST ========== -->
